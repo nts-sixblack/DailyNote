@@ -7,8 +7,10 @@ struct SearchView: View {
     @Query(sort: \Place.updatedAt, order: .reverse) private var places: [Place]
     @State private var query = ""
 
+    private var searchTerm: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     private var results: [Note] {
-        let q = query.trimmingCharacters(in: .whitespaces)
+        let q = searchTerm
         guard !q.isEmpty else { return Array(notes.prefix(20)) }
         let tag = q.hasPrefix("#") ? String(q.dropFirst()).lowercased() : nil
         return notes.filter { note in
@@ -22,8 +24,8 @@ struct SearchView: View {
 
     var body: some View {
         let noteResults = results
-        let placeResults = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? [] : places.filter { $0.matches(query) }
+        let isBrowsing = searchTerm.isEmpty
+        let placeResults = isBrowsing ? [] : places.filter { $0.matches(searchTerm) }
         List {
             if !noteResults.isEmpty {
                 Section {
@@ -36,7 +38,7 @@ struct SearchView: View {
                         .buttonStyle(.plain)
                     }
                 } header: {
-                    if !placeResults.isEmpty { Text("Ghi chú") }
+                    Text(isBrowsing ? "Ghi chú gần đây" : "Ghi chú")
                 }
             }
             if !placeResults.isEmpty {
@@ -53,10 +55,18 @@ struct SearchView: View {
         }
         .overlay {
             if noteResults.isEmpty && placeResults.isEmpty {
-                ContentUnavailableView.search(text: query)
+                if isBrowsing {
+                    ContentUnavailableView("Chưa có ghi chú gần đây", systemImage: "magnifyingglass")
+                } else {
+                    ContentUnavailableView {
+                        Label("Không có kết quả", systemImage: "magnifyingglass")
+                    } description: {
+                        Text("Thử tìm bằng từ khóa hoặc thẻ khác.")
+                    }
+                }
             }
         }
-        .navigationTitle(query.isEmpty ? "Gần đây" : "Kết quả")
+        .navigationTitle("Tìm kiếm")
         .searchable(text: $query, prompt: "Tìm ghi chú, việc cần làm, địa điểm, #thẻ")
     }
 }

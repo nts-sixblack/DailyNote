@@ -22,7 +22,7 @@ struct RootView: View {
             Tab("Lock Screen", systemImage: "lock.iphone", value: AppTab.lockScreen) {
                 NavigationStack { LockScreenStudioView() }
             }
-            Tab(value: AppTab.search, role: .search) {
+            Tab("Tìm kiếm", systemImage: "magnifyingglass", value: AppTab.search, role: .search) {
                 NavigationStack { SearchView() }
             }
         }

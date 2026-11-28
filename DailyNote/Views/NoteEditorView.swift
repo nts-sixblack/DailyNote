@@ -21,7 +21,7 @@ struct NoteEditorView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 18) {
                 if !compact { header }
                 // Today's journal card lists the day's tasks separately.
                 if showsChecklist { checklist }
@@ -61,16 +61,24 @@ struct NoteEditorView: View {
                 Button {
                     showEmoji = true
                 } label: {
-                    Text(note.emoji.isEmpty ? "＋" : note.emoji)
-                        .font(note.emoji.isEmpty ? .title3 : .largeTitle)
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 36)
+                    Group {
+                        if note.emoji.isEmpty {
+                            Image(systemName: "face.smiling")
+                                .font(.title3)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text(note.emoji).font(.title2)
+                        }
+                    }
+                    .frame(width: 44, height: 44)
+                    .background(Color(.notebookSurface), in: RoundedRectangle(cornerRadius: 10))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Chọn biểu tượng cho ghi chú")
                 .popover(isPresented: $showEmoji) { EmojiPicker(selection: $note.emoji) }
 
                 TextField("Tiêu đề", text: $note.title, axis: .vertical)
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    .font(.system(.largeTitle, design: .serif, weight: .semibold))
                     .textFieldStyle(.plain)
                     .focused($focus, equals: .title)
                     .submitLabel(.next)
@@ -81,57 +89,82 @@ struct NoteEditorView: View {
     }
 
     private var metadataChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                Toggle(isOn: Binding(get: { note.showOnLockScreen }, set: {
-                    note.showOnLockScreen = $0
-                    note.touch()
-                    model.scheduleWidgetReload(context: context, delay: .zero)
-                })) {
-                    Label("Lock Screen", systemImage: "lock.iphone")
-                }
-                .toggleStyle(.button)
-                .tint(.orange)
-
-                Menu {
-                    Button("Không có thư mục") { note.folder = nil }
-                    ForEach(folders) { folder in
-                        Button { note.folder = folder } label: { Label(folder.name, systemImage: folder.symbol) }
-                    }
-                } label: {
-                    Label(note.folder?.name ?? String(localized: "Thư mục"), systemImage: note.folder?.symbol ?? "folder")
-                }
-                .menuStyle(.button)
-
-                Button {
-                    showReminder = true
-                } label: {
-                    if let date = note.reminderDate, date > Date() {
-                        Label(date.formatted(.dateTime.day().month().hour().minute()), systemImage: "bell.fill")
-                    } else {
-                        Label("Nhắc tôi", systemImage: "bell")
-                    }
-                }
-
-                Menu {
-                    ForEach(NoteColor.allCases) { c in
-                        Button {
-                            note.color = c
-                        } label: {
-                            Label(c.label, systemImage: note.color == c ? "checkmark.circle.fill" : "circle.fill")
-                        }
-                        .tint(c.color)
-                    }
-                } label: {
-                    Label("Màu", systemImage: "paintpalette")
-                        .foregroundStyle(note.color == .none ? Color.primary : note.color.color)
-                }
-                .menuStyle(.button)
+                lockScreenControl
+                folderControl
+                reminderControl
+                colorControl
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .font(.subheadline)
+            .fixedSize(horizontal: true, vertical: false)
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    lockScreenControl
+                    folderControl
+                }
+                HStack(spacing: 8) {
+                    reminderControl
+                    colorControl
+                }
+            }
         }
+        .labelStyle(.titleAndIcon)
+        .lineLimit(1)
+        .buttonStyle(.bordered)
+        .font(.subheadline)
+    }
+
+    private var lockScreenControl: some View {
+        Toggle(isOn: Binding(get: { note.showOnLockScreen }, set: {
+            note.showOnLockScreen = $0
+            note.touch()
+            model.scheduleWidgetReload(context: context, delay: .zero)
+        })) {
+            Label("Lock Screen", systemImage: "lock.iphone")
+        }
+        .toggleStyle(.button)
+    }
+
+    private var folderControl: some View {
+        Menu {
+            Button("Không có thư mục") { note.folder = nil }
+            ForEach(folders) { folder in
+                Button { note.folder = folder } label: { Label(folder.name, systemImage: folder.symbol) }
+            }
+        } label: {
+            Label(note.folder?.name ?? String(localized: "Thư mục"), systemImage: note.folder?.symbol ?? "folder")
+        }
+        .menuStyle(.button)
+    }
+
+    private var reminderControl: some View {
+        Button {
+            showReminder = true
+        } label: {
+            if let date = note.reminderDate, date > Date() {
+                Label(date.formatted(.dateTime.day().month().hour().minute()), systemImage: "bell.fill")
+            } else {
+                Label("Nhắc tôi", systemImage: "bell")
+            }
+        }
+    }
+
+    private var colorControl: some View {
+        Menu {
+            ForEach(NoteColor.allCases) { color in
+                Button {
+                    note.color = color
+                } label: {
+                    Label(color.label, systemImage: note.color == color ? "checkmark.circle.fill" : "circle.fill")
+                }
+                .tint(color.color)
+            }
+        } label: {
+            Label("Màu", systemImage: "paintpalette")
+                .foregroundStyle(note.color == .none ? Color.primary : note.color.color)
+        }
+        .menuStyle(.button)
     }
 
     private var checklist: some View {
@@ -183,8 +216,7 @@ struct NoteEditorView: View {
                 }
             }
         }
-        .padding(12)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+        .notebookPanel()
     }
 
     private func row(_ item: ChecklistItem) -> some View {
@@ -214,11 +246,12 @@ struct NoteEditorView: View {
         } else {
             ZStack(alignment: .topLeading) {
                 if note.body.isEmpty {
-                    Text("Bắt đầu viết… Dùng #thẻ để phân loại, **đậm**, - danh sách")
-                        .foregroundStyle(.tertiary)
+                    Text(compact ? "Viết nhật ký…" : "Bắt đầu viết…")
+                        .foregroundStyle(.secondary)
                         .padding(.top, 8)
                         .padding(.leading, 5)
                         .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
                 TextEditor(text: $note.body, selection: $selection)
                     .font(.system(.body, design: .default))
@@ -226,6 +259,7 @@ struct NoteEditorView: View {
                     .scrollDisabled(true)
                     .frame(minHeight: compact ? 140 : 320)
                     .focused($focus, equals: .body)
+                    .accessibilityLabel(compact ? "Nội dung nhật ký" : "Nội dung ghi chú")
             }
         }
     }
@@ -251,7 +285,7 @@ struct NoteEditorView: View {
             Text("\(note.wordCount) từ")
         }
         .font(.caption)
-        .foregroundStyle(.tertiary)
+        .foregroundStyle(.secondary)
     }
 
     @ToolbarContentBuilder

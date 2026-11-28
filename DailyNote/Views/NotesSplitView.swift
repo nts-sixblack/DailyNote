@@ -21,7 +21,7 @@ struct NotesSplitView: View {
                 ContentUnavailableView(
                     "Chọn một ghi chú",
                     systemImage: "note.text",
-                    description: Text("Hoặc tạo ghi chú mới bằng nút bút chì.")
+                    description: Text("Chọn ghi chú trong danh sách để mở và chỉnh sửa.")
                 )
             }
         }
@@ -47,8 +47,15 @@ struct SidebarView: View {
         @Bindable var model = model
         List(selection: $model.sidebar) {
             Section {
+                DailyNoteWordmark()
+                    .padding(.vertical, 3)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .listRowBackground(Color.clear)
+
+            Section("Ghi chú") {
                 ForEach(smartItems, id: \.self) { item in
-                    row(item, tint: item == .lockScreen ? .orange : .accentColor)
+                    row(item, tint: .secondary)
                 }
             }
 
@@ -169,7 +176,7 @@ struct SyncStatusBadge: View {
             .foregroundStyle(.secondary)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(.thinMaterial, in: Capsule())
+            .background(Color(.notebookSurface), in: Capsule())
     }
 }
 
@@ -214,19 +221,28 @@ struct NoteListView: View {
                 } description: {
                     if item == .lockScreen {
                         Text("Bật “Hiện trên Lock Screen” trong ghi chú để nó xuất hiện trên widget màn hình khoá.")
-                    } else if item != .trash {
-                        Text("Nhấn nút bút chì để bắt đầu viết.")
+                    }
+                } actions: {
+                    if item != .trash {
+                        Button("Tạo ghi chú", systemImage: "square.and.pencil") {
+                            model.createNote(in: context, checklist: item == .checklists)
+                        }
+                        .notebookPrimaryButton()
                     }
                 }
             }
         }
         .navigationTitle(item.title)
+        .inlineNavigationTitle()
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if item == .trash {
                     Button("Dọn thùng rác", systemImage: "trash.slash", role: .destructive) { confirmEmptyTrash = true }
                         .disabled(notes.isEmpty)
                 } else {
+                    Button("Tìm kiếm", systemImage: "magnifyingglass") {
+                        model.tab = .search
+                    }
                     Menu {
                         Picker("Sắp xếp", selection: $model.sort) {
                             ForEach(NoteSort.allCases) { Text($0.label).tag($0) }
@@ -258,48 +274,61 @@ struct NoteRow: View {
     @Environment(\.modelContext) private var context
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            if note.color != .none {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(note.color.color)
-                    .frame(width: 4)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if !note.emoji.isEmpty { Text(note.emoji) }
+                Text(note.displayTitle)
+                    .font(.headline)
+                    .lineLimit(2)
+                    .layoutPriority(1)
+                Spacer(minLength: 2)
+                Text(note.updatedAt, format: note.updatedAt.isToday
+                     ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
             }
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 4) {
-                    if !note.emoji.isEmpty { Text(note.emoji) }
-                    Text(note.displayTitle)
-                        .font(.headline)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
+
+            if !note.preview.isEmpty {
+                Text(note.preview)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+
+            if note.hasChecklist || note.showOnLockScreen || hasReminder || visibleFolder != nil || note.color != .none {
+                HStack(spacing: 8) {
+                    if note.color != .none {
+                        Circle()
+                            .fill(note.color.color)
+                            .frame(width: 7, height: 7)
+                            .accessibilityLabel(note.color.label)
+                    }
+                    if let folder = visibleFolder {
+                        Label(folder.name, systemImage: folder.symbol)
+                            .lineLimit(1)
+                    }
                     if note.showOnLockScreen {
-                        Image(systemName: "lock.iphone").foregroundStyle(.orange).font(.caption)
+                        Label("Trên Lock Screen", systemImage: "lock.iphone")
+                            .labelStyle(.iconOnly)
                     }
-                    if note.reminderDate.map({ $0 > Date() }) == true {
-                        Image(systemName: "bell.fill").foregroundStyle(.secondary).font(.caption2)
+                    if hasReminder {
+                        Label("Có nhắc nhở", systemImage: "bell")
+                            .labelStyle(.iconOnly)
+                    }
+                    if note.hasChecklist {
+                        Label("\(note.sortedItems.filter(\.isDone).count)/\(note.sortedItems.count)", systemImage: "checklist")
+                            .monospacedDigit()
                     }
                 }
-                HStack(spacing: 6) {
-                    Text(note.updatedAt, format: note.updatedAt.isToday
-                         ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated))
-                        .foregroundStyle(.secondary)
-                    Text(note.preview)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-                .font(.subheadline)
-                if note.hasChecklist {
-                    ProgressView(value: note.progress)
-                        .tint(note.color == .none ? .accentColor : note.color.color)
-                        .frame(maxWidth: 160)
-                }
-                if let folder = note.folder, model.sidebar != .folder(folder) {
-                    Label(folder.name, systemImage: folder.symbol)
-                        .font(.caption)
-                        .foregroundStyle(folder.color.color)
-                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityElement(children: .combine)
             }
         }
-        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
         .swipeActions(edge: .leading) {
             if !note.isTrashed {
                 Button {
@@ -340,6 +369,15 @@ struct NoteRow: View {
                 Button("Chuyển vào thùng rác", systemImage: "trash", role: .destructive) { trash() }
             }
         }
+    }
+
+    private var hasReminder: Bool {
+        note.reminderDate.map { $0 > Date() } ?? false
+    }
+
+    private var visibleFolder: Folder? {
+        guard let folder = note.folder, model.sidebar != .folder(folder) else { return nil }
+        return folder
     }
 
     private func trash() {

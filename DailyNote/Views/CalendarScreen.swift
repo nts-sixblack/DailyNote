@@ -57,6 +57,7 @@ struct CalendarScreen: View {
 
     private var calendar: Calendar {
         var c = Calendar.current
+        c.locale = .dailyNoteVietnamese
         c.firstWeekday = weekStartsMonday ? 2 : 1
         return c
     }
@@ -75,7 +76,7 @@ struct CalendarScreen: View {
                 }
             }
 
-            Section(selectedDay.formatted(.dateTime.weekday(.wide).day().month(.wide))) {
+            Section(selectedDay.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(.dailyNoteVietnamese))) {
                 DayAgenda(day: selectedDay, calendarModel: calendarModel, onEdit: { editingEvent = $0 })
             }
         }
@@ -101,11 +102,13 @@ struct CalendarScreen: View {
 
     private var monthHeader: some View {
         HStack {
-            Text(MonthGrid(month: month, calendar: calendar).title.capitalized)
+            Text(month.formatted(.dateTime.month(.wide).year().locale(.dailyNoteVietnamese)).capitalized)
                 .font(.title2.bold())
             Spacer()
-            Button { shiftMonth(-1) } label: { Image(systemName: "chevron.left") }
-            Button { shiftMonth(1) } label: { Image(systemName: "chevron.right") }
+            Button("Tháng trước", systemImage: "chevron.left") { shiftMonth(-1) }
+                .labelStyle(.iconOnly)
+            Button("Tháng sau", systemImage: "chevron.right") { shiftMonth(1) }
+                .labelStyle(.iconOnly)
         }
         .buttonStyle(.borderless)
         .font(.title3)
@@ -116,9 +119,13 @@ struct CalendarScreen: View {
         let busy = calendarModel.busyDays(month: month)
         let noteDays = Set(notes.compactMap { $0.dailyDate.map { calendar.startOfDay(for: $0) } })
         let taskDays = Set(dueItems.compactMap { item in item.dueDate.map { calendar.startOfDay(for: $0) } })
+        let symbols = calendar.shortStandaloneWeekdaySymbols
+        let offset = calendar.firstWeekday - 1
+        let weekdays = Array(symbols[offset...] + symbols[..<offset])
+
         return Grid(horizontalSpacing: 4, verticalSpacing: 6) {
             GridRow {
-                ForEach(Array(grid.weekdaySymbols.enumerated()), id: \.offset) { _, s in
+                ForEach(Array(weekdays.enumerated()), id: \.offset) { _, s in
                     Text(s).font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth: .infinity)
                 }
             }
@@ -127,12 +134,19 @@ struct CalendarScreen: View {
                     ForEach(Array(week.enumerated()), id: \.offset) { _, day in
                         if let day {
                             let start = calendar.startOfDay(for: day)
-                            DayCell(
-                                day: day, isSelected: start == selectedDay, marker: marker,
-                                hasEvent: busy.contains(start), hasNote: noteDays.contains(start),
-                                hasTask: taskDays.contains(start)
-                            )
-                            .onTapGesture { withAnimation(.snappy) { selectedDay = start } }
+                            let isSelected = start == selectedDay
+                            Button {
+                                withAnimation(.snappy) { selectedDay = start }
+                            } label: {
+                                DayCell(
+                                    day: day, isSelected: isSelected, marker: marker,
+                                    hasEvent: busy.contains(start), hasNote: noteDays.contains(start),
+                                    hasTask: taskDays.contains(start)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(.dailyNoteVietnamese)))
+                            .accessibilityAddTraits(isSelected ? .isSelected : [])
                         } else {
                             Color.clear.frame(height: 44)
                         }
@@ -177,7 +191,8 @@ private struct DayCell: View {
                 Text("\(Calendar.current.component(.day, from: day))")
                     .font(.body.weight(isToday ? .bold : .regular))
                     .monospacedDigit()
-                    .foregroundStyle(isToday && marker == .square ? .white : (isToday ? Color.accentColor : .primary))
+                    .foregroundStyle(isToday && marker == .square
+                        ? Color(.notebookSurface) : (isToday ? Color.accentColor : Color.primary))
             }
             .frame(width: 34, height: 34)
             HStack(spacing: 2) {
@@ -188,7 +203,7 @@ private struct DayCell: View {
             }
             .frame(height: 5)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, minHeight: 44)
         .contentShape(Rectangle())
     }
 
@@ -199,11 +214,14 @@ private struct DayCell: View {
 
 struct CalendarAccessCard: View {
     let model: CalendarModel
+    var showsTitle = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Kết nối Lịch", systemImage: "calendar.badge.plus").font(.headline)
-            Text("Cho phép DailyNote đọc Lịch Apple (bao gồm Google Calendar đã thêm trong Cài đặt) để hiển thị sự kiện cạnh ghi chú, trên widget và hình nền Lock Screen.")
+            if showsTitle {
+                Label("Kết nối Lịch", systemImage: "calendar.badge.plus").font(.headline)
+            }
+            Text("Kết nối Lịch Apple để xem sự kiện trong DailyNote, trên widget và hình nền Lock Screen.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             if model.status == .denied || model.status == .restricted {
@@ -211,7 +229,7 @@ struct CalendarAccessCard: View {
                     .font(.footnote).foregroundStyle(.red)
             } else {
                 Button("Cho phép truy cập Lịch") { Task { await model.requestAccess() } }
-                    .buttonStyle(.borderedProminent)
+                    .notebookPrimaryButton()
             }
         }
         .padding(.vertical, 4)

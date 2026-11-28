@@ -22,17 +22,16 @@ struct PlacesView: View {
     var body: some View {
         let results = results
         List {
-            if results.isEmpty {
-                emptyState
-            } else {
-                ForEach(grouping.sections(for: results)) { section in
-                    if let title = section.title {
-                        Section(title) { rows(section.places) }
-                    } else {
-                        rows(section.places)
-                    }
+            ForEach(grouping.sections(for: results)) { section in
+                if let title = section.title {
+                    Section(title) { rows(section.places) }
+                } else {
+                    rows(section.places)
                 }
             }
+        }
+        .overlay {
+            if results.isEmpty { emptyState }
         }
         .navigationTitle("Địa điểm")
         #if os(iOS)
@@ -149,11 +148,10 @@ struct PlacesView: View {
                     Text("Lưu quán ăn và những nơi bạn muốn ghé hoặc đã đi.")
                 } actions: {
                     Button("Thêm địa điểm") { sheet = .add }
+                        .notebookPrimaryButton()
                 }
             }
         }
-        .listRowBackground(Color.clear)
-        .listRowSeparator(.hidden)
     }
 
     private func rows(_ places: [Place]) -> some View {

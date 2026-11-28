@@ -71,13 +71,13 @@ struct LockScreenSetupView: View {
             } label: {
                 Label("Thêm phím tắt", systemImage: "plus.square.on.square").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .notebookPrimaryButton()
             .controlSize(.large)
         } else if let file = WallpaperAutomation.bundledShortcutURL {
             ShareLink(item: file, preview: SharePreview(WallpaperAutomation.shortcutName, image: Image(systemName: "square.2.layers.3d"))) {
                 Label("Thêm phím tắt", systemImage: "plus.square.on.square").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .notebookPrimaryButton()
             .controlSize(.large)
             Hint("Trong bảng chia sẻ, chọn **Phím tắt** (Shortcuts) rồi chạm **Thêm phím tắt**. Không thấy Phím tắt? Kéo hàng ứng dụng sang phải và chạm **Thêm**. Nếu đã có phím tắt cùng tên, chọn **Thay thế** (Replace), đừng chọn “Giữ cả hai”.")
         }

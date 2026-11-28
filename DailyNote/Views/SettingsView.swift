@@ -47,6 +47,7 @@ struct SettingsView: View {
             }
 
             Section("Giới thiệu") {
+                DailyNoteWordmark()
                 LabeledContent("Phiên bản", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
                 Text("Mẹo: thêm widget DailyNote vào Lock Screen, Control Center hoặc nút Tác vụ để ghi chú ngay mà không cần mở khoá.")
                     .font(.footnote)

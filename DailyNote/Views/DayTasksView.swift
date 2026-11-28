@@ -59,8 +59,9 @@ struct DayTasksCard: View {
                 Button {
                     editingRoutine = RoutineDraft()
                 } label: {
-                    Label("Thêm việc hằng ngày (uống nước, tập thể dục…) để theo dõi mỗi ngày", systemImage: "repeat")
-                        .font(.footnote)
+                    Label("Tạo việc lặp lại", systemImage: "repeat")
+                        .font(.subheadline.weight(.medium))
+                        .frame(minHeight: 32)
                 }
                 .buttonStyle(.borderless)
             }
@@ -75,18 +76,23 @@ struct DayTasksCard: View {
             Label(plan.isToday ? "Việc cần làm" : "Việc ngày \(plan.day.formatted(.dateTime.day().month()))",
                   systemImage: "checkmark.circle")
                 .font(.headline)
-            Spacer()
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
             if plan.total > 0 {
                 Text("\(plan.done)/\(plan.total)")
                     .font(.subheadline.weight(.semibold).monospacedDigit())
                     .foregroundStyle(plan.done == plan.total ? .green : .secondary)
+                    .accessibilityLabel(Text("Đã xong \(plan.done) trên \(plan.total) việc"))
             }
             Menu {
                 Button("Việc hằng ngày mới", systemImage: "repeat") { editingRoutine = RoutineDraft() }
                 Button("Quản lý việc hằng ngày", systemImage: "list.bullet.rectangle") { showRoutines = true }
                 Button("Danh sách việc mới", systemImage: "square.and.pencil") { model.createNote(in: context, checklist: true) }
             } label: {
-                Image(systemName: "plus.circle.fill").font(.title3)
+                Label("Tùy chọn việc cần làm", systemImage: "ellipsis.circle")
+                    .labelStyle(.iconOnly)
+                    .font(.title3)
+                    .frame(minWidth: 44, minHeight: 32)
             }
             .menuIndicator(.hidden)
             .buttonStyle(.borderless)
@@ -96,38 +102,66 @@ struct DayTasksCard: View {
     private func section(_ title: LocalizedStringKey, symbol: String, tint: Color = .secondary) -> some View {
         Label(title, systemImage: symbol)
             .font(.caption.weight(.semibold))
-            .textCase(.uppercase)
             .foregroundStyle(tint)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func addField(_ plan: DayPlan) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "plus.circle")
-                .font(.system(size: 18))
-                .foregroundStyle(.secondary)
-            TextField(plan.isToday ? "Thêm việc cho hôm nay…" : "Thêm việc cho ngày này…", text: $newText)
-                .textFieldStyle(.plain)
-                .focused($addFocused)
-                .submitLabel(.done)
-                .onSubmit {
-                    addTask()
-                    addFocused = true
+        let placeholder: LocalizedStringKey = plan.isToday ? "Thêm việc cho hôm nay…" : "Thêm việc cho ngày này…"
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 2) {
+                ZStack(alignment: .leading) {
+                    if newText.isEmpty {
+                        Text(placeholder)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    TextField(placeholder, text: $newText, prompt: Text(""))
+                        .textFieldStyle(.plain)
+                        .accessibilityLabel(placeholder)
+                        .focused($addFocused)
+                        .submitLabel(.done)
+                        .onSubmit {
+                            addTask()
+                            addFocused = true
+                        }
                 }
+                .padding(.leading, 12)
+                .frame(minHeight: 44)
+
+                Button {
+                    withTime.toggle()
+                } label: {
+                    Label(withTime ? "Bỏ giờ" : "Đặt giờ", systemImage: withTime ? "clock.fill" : "clock")
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(withTime ? Color.accentColor : Color.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+
+                Button {
+                    addTask()
+                    addFocused = false
+                } label: {
+                    Label("Thêm việc", systemImage: "arrow.up.circle.fill")
+                        .labelStyle(.iconOnly)
+                        .font(.title2)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .disabled(newText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .background(.background, in: RoundedRectangle(cornerRadius: 10))
+
             if withTime {
                 DatePicker("Giờ", selection: $time, displayedComponents: .hourAndMinute)
-                    .labelsHidden()
-                    .fixedSize()
+                    .font(.subheadline)
             }
-            Button {
-                withAnimation(.snappy) { withTime.toggle() }
-            } label: {
-                Image(systemName: withTime ? "clock.fill" : "clock")
-                    .foregroundStyle(withTime ? Color.accentColor : .secondary)
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(withTime ? "Bỏ giờ" : "Đặt giờ")
         }
-        .padding(.vertical, 4)
         // Leaving the field any way (keyboard "Xong", tapping elsewhere) keeps what was typed.
         .onChange(of: addFocused) { was, _ in if was { addTask() } }
     }

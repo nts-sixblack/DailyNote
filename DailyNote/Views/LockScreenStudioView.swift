@@ -78,6 +78,7 @@ struct LockScreenStudioView: View {
             }
         }
         .navigationTitle("Lock Screen")
+        .inlineNavigationTitle()
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -130,8 +131,29 @@ struct LockScreenStudioView: View {
     private var previewColumn: some View {
         VStack(spacing: 14) {
             let canvas = WallpaperRenderer.canvasSize
-            let width: CGFloat = isWide ? 320 : 250
+            let width: CGFloat = isWide ? 320 : 216
             let scale = width / canvas.width
+
+            if config.homeMode != .lockOnly {
+                Picker("Xem trước", selection: $previewHome) {
+                    Text("Lock Screen").tag(false)
+                    Text("Màn hình chính").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 300)
+            }
+
+            #if os(iOS)
+            Button {
+                applyNow()
+            } label: {
+                Label(lastApplied == nil ? "Đặt làm hình nền" : "Cập nhật hình nền ngay", systemImage: "wand.and.stars")
+                    .frame(maxWidth: .infinity)
+            }
+            .notebookPrimaryButton()
+            .controlSize(.large)
+            #endif
+
             ZStack(alignment: .top) {
                 if previewHome && config.homeMode == .clean {
                     HomeWallpaperView(config: config, background: background, size: canvas)
@@ -161,33 +183,12 @@ struct LockScreenStudioView: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 34 * scale * 1.6, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 34 * scale * 1.6, style: .continuous).stroke(.quaternary, lineWidth: 6))
-            .shadow(color: .black.opacity(0.2), radius: 18, y: 8)
-
-            if config.homeMode != .lockOnly {
-                Picker("Xem trước", selection: $previewHome) {
-                    Text("Lock Screen").tag(false)
-                    Text("Màn hình chính").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 300)
-            }
 
             if !config.stickers.isEmpty && !previewHome {
                 Text("Kéo sticker để di chuyển · chạm 2 lần để xoá")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-
-            #if os(iOS)
-            Button {
-                applyNow()
-            } label: {
-                Label(lastApplied == nil ? "Đặt làm hình nền" : "Cập nhật hình nền ngay", systemImage: "wand.and.stars")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            #endif
 
             HStack {
                 #if os(iOS)
