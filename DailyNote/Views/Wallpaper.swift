@@ -1,3 +1,4 @@
+import CryptoKit
 import Photos
 import SwiftData
 import SwiftUI
@@ -28,7 +29,7 @@ struct WallpaperConfig: Codable, Equatable {
 
     /// Ready-made wallpaper templates, the equivalent of Ink's template gallery.
     enum Layout: String, Codable, CaseIterable, Identifiable {
-        case classic, monthEvents, week, timeline, today, matrix, yearProgress, sticky
+        case classic, monthEvents, week, timeline, today, tasks, matrix, habits, yearProgress, sticky
         var id: String { rawValue }
 
         var label: String {
@@ -38,7 +39,9 @@ struct WallpaperConfig: Codable, Equatable {
             case .week: "Tuần này"
             case .timeline: "Dòng thời gian"
             case .today: "Hôm nay"
+            case .tasks: "Việc hôm nay"
             case .matrix: "Bảng việc"
+            case .habits: "Thói quen"
             case .yearProgress: "Tiến độ năm"
             case .sticky: "Giấy note"
             }
@@ -51,7 +54,9 @@ struct WallpaperConfig: Codable, Equatable {
             case .week: "calendar.day.timeline.left"
             case .timeline: "list.bullet.below.rectangle"
             case .today: "sun.max"
+            case .tasks: "checklist.checked"
             case .matrix: "square.grid.2x2"
+            case .habits: "square.grid.3x3.fill"
             case .yearProgress: "hourglass"
             case .sticky: "note.text"
             }
@@ -62,7 +67,7 @@ struct WallpaperConfig: Codable, Equatable {
             case .classic: .all
             case .monthEvents, .yearProgress: .calendar
             case .week, .timeline, .today: .events
-            case .matrix: .tasks
+            case .tasks, .matrix, .habits: .tasks
             case .sticky: .notes
             }
         }
@@ -71,7 +76,7 @@ struct WallpaperConfig: Codable, Equatable {
         var usesCalendar: Bool {
             switch self {
             case .classic, .monthEvents, .week, .timeline, .today: true
-            case .matrix, .yearProgress, .sticky: false
+            case .tasks, .matrix, .habits, .yearProgress, .sticky: false
             }
         }
     }
@@ -108,6 +113,21 @@ struct WallpaperConfig: Codable, Equatable {
         }
     }
 
+    /// Which checklists feed the task templates.
+    enum TaskSource: String, Codable, CaseIterable, Identifiable {
+        /// Every list (the Today plan).
+        case all
+        /// Only notes switched on for the Lock Screen.
+        case lockScreenNotes
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .all: "Tất cả danh sách"
+            case .lockScreenNotes: "Ghi chú trên Lock Screen"
+            }
+        }
+    }
+
     struct Sticker: Codable, Equatable, Identifiable {
         var id = UUID()
         var emoji: String
@@ -136,6 +156,12 @@ struct WallpaperConfig: Codable, Equatable {
     /// Target of the countdown on the "Year progress" template; nil counts down to New Year.
     var countdownDate: Date?
 
+    var taskSource: TaskSource = .all
+    /// Rows of tasks on the task templates (routines included).
+    var taskLimit = 7
+    var showRoutines = true
+    var showCompletedTasks = true
+
     var homeMode: HomeMode = .clean
     /// Blur radius for the Home Screen image in `.clean` mode.
     var homeBlur: Double = 14
@@ -147,13 +173,32 @@ struct WallpaperConfig: Codable, Equatable {
     var accent: Color { Color(hex: accentHex) }
     var foreground: Color { lightText ? .white : .black }
 
-    /// Mode string read by the refresh shortcut (`GetWallpaperModeIntent`).
-    /// The shortcut tests it with "contains": `same` / `pair`, plus optional `blur` and `redraw` flags.
-    var shortcutMode: String {
-        var parts = [homeMode == .same ? "same" : homeMode == .clean ? "pair" : "lock"]
-        if legibilityBlur { parts.append("blur") }
+    /// Mode string read by the refresh shortcut (`GetWallpaperModeIntent`). `home` is what this run does
+    /// with the Home Screen (it can fall back to `.lockOnly` when the Home Screen image is unchanged).
+    /// The shortcut tests it with "contains": `same` / `pair` / `lock`, plus optional `blur` and `redraw` flags.
+    func shortcutMode(home: HomeMode) -> String {
+        var parts = [home == .same ? "same" : home == .clean ? "pair" : "lock"]
+        if legibilityBlur && home != .lockOnly { parts.append("blur") }
         if redraw { parts.append("redraw") }
         return parts.joined(separator: "-")
+    }
+
+    /// The user picked a photo background but the file is gone (the gradient is drawn instead).
+    var isPhotoMissing: Bool {
+        usePhoto && !FileManager.default.fileExists(atPath: Self.backgroundURL.path)
+    }
+
+    /// Identifies the clean Home Screen image: everything `HomeWallpaperView` draws from.
+    func homeSignature(canvas: CGSize) -> String {
+        var parts = [
+            "\(usePhoto)", "\(gradientIndex)", "\(blur)", "\(homeBlur)", "\(dim)", "\(lightText)",
+            "\(legibilityBlur)", "\(Int(canvas.width))x\(Int(canvas.height))",
+        ]
+        if usePhoto, let attrs = try? FileManager.default.attributesOfItem(atPath: Self.backgroundURL.path) {
+            parts.append("\((attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)")
+            parts.append("\(attrs[.size] as? Int ?? 0)")
+        }
+        return WallpaperDigest.hash(parts.joined(separator: "|"))
     }
 
     var countdownTarget: Date {
@@ -228,6 +273,10 @@ extension WallpaperConfig {
         stickers = value(.stickers, d.stickers)
         countdownTitle = value(.countdownTitle, d.countdownTitle)
         countdownDate = try? c.decodeIfPresent(Date.self, forKey: .countdownDate)
+        taskSource = value(.taskSource, d.taskSource)
+        taskLimit = value(.taskLimit, d.taskLimit)
+        showRoutines = value(.showRoutines, d.showRoutines)
+        showCompletedTasks = value(.showCompletedTasks, d.showCompletedTasks)
         homeMode = value(.homeMode, d.homeMode)
         homeBlur = value(.homeBlur, d.homeBlur)
         legibilityBlur = value(.legibilityBlur, d.legibilityBlur)
@@ -238,6 +287,20 @@ extension WallpaperConfig {
 /// Data shown on the wallpaper, captured from SwiftData + EventKit.
 struct WallpaperContent {
     struct TaskLine: Identifiable { let id: UUID; let text: String; let isDone: Bool; let due: Date? }
+
+    /// One row of today's plan: a routine or a task, in the order the Today tab shows them.
+    struct PlanLine: Identifiable {
+        let id: UUID
+        let text: String
+        var emoji = ""
+        let isDone: Bool
+        /// Time of day (routine time or task due time); nil for all-day / undated.
+        var time: Date?
+        var isRoutine = false
+        /// Whole days an open task has been carried over from its due date.
+        var carriedDays = 0
+        var isOverdue = false
+    }
 
     var events: [AgendaEvent] = []
     /// Events covering the visible month grid and the next week, for the calendar templates.
@@ -250,8 +313,32 @@ struct WallpaperContent {
     var busyDays: Set<Date> = []
     var date = Date()
 
+    /// Today's routines and tasks (open first, then finished today).
+    var plan: [PlanLine] = []
+    /// Completed items per day (start of day) over the last `historyDays`, routines included.
+    var history: [Date: Int] = [:]
+
+    static let historyDays = 16 * 7
+
+    var planDone: Int { plan.filter(\.isDone).count }
+    var planOpen: [PlanLine] { plan.filter { !$0.isDone } }
+    var planProgress: Double { plan.isEmpty ? 0 : Double(planDone) / Double(plan.count) }
+
+    /// Consecutive days with at least one completion, ending today (or yesterday if today is still empty).
+    var streak: Int {
+        let cal = Calendar.current
+        var day = cal.startOfDay(for: date)
+        if (history[day] ?? 0) == 0 { day = cal.date(byAdding: .day, value: -1, to: day)! }
+        var count = 0
+        while (history[day] ?? 0) > 0 {
+            count += 1
+            day = cal.date(byAdding: .day, value: -1, to: day)!
+        }
+        return count
+    }
+
     @MainActor
-    static func current(context: ModelContext) -> WallpaperContent {
+    static func current(context: ModelContext, config: WallpaperConfig = .load()) -> WallpaperContent {
         var content = WallpaperContent()
         let cal = CalendarPrefs.calendar
         content.events = CalendarStore.upcoming(limit: 4, days: 2)
@@ -262,14 +349,53 @@ struct WallpaperContent {
             let end = max(month.end, cal.date(byAdding: .day, value: 8, to: week.start)!)
             content.rangeEvents = CalendarStore.events(from: start, to: end)
         }
-        content.tasks = context.openTasks(limit: 8).map(TaskLine.init)
-        content.doneTasks = context.recentlyCompletedTasks(limit: 4).map(TaskLine.init)
+        let lockOnly = config.taskSource == .lockScreenNotes
+        func included(_ item: ChecklistItem) -> Bool { !lockOnly || item.note?.showOnLockScreen == true }
+        content.tasks = context.openTasks(limit: 40).filter(included).prefix(8).map(TaskLine.init)
+        content.doneTasks = context.recentlyCompletedTasks(limit: 12).filter(included).prefix(4).map(TaskLine.init)
         if let note = context.lockScreenNotes().first(where: { !$0.body.isEmpty || !$0.title.isEmpty || $0.hasChecklist }) {
             content.noteTitle = note.displayTitle
             content.noteBody = note.bodyBelowTitle
             content.noteItems = note.sortedItems.map(TaskLine.init)
         }
+
+        let today = Date()
+        let dayPlan = context.dayPlan(for: today)
+        if config.showRoutines {
+            content.plan += dayPlan.routines.map { routine in
+                PlanLine(id: routine.id, text: routine.title, emoji: routine.emoji,
+                         isDone: routine.isDone(on: today), time: routine.time(on: today), isRoutine: true)
+            }
+        }
+        content.plan += dayPlan.tasks.filter(included).map { item in
+            PlanLine(id: item.id, text: item.text, emoji: item.note?.emoji ?? "", isDone: item.isDone,
+                     time: item.isAllDay ? nil : item.dueDate.flatMap { cal.isDateInToday($0) ? $0 : nil },
+                     carriedDays: DayPlan.daysCarried(item, to: today), isOverdue: item.isOverdue)
+        }
+        content.history = completionHistory(context: context, lockOnly: lockOnly)
         return content
+    }
+
+    /// Ticked-off tasks and routine logs per day, for the habit grid.
+    @MainActor
+    private static func completionHistory(context: ModelContext, lockOnly: Bool) -> [Date: Int] {
+        let cal = Calendar.current
+        let since = cal.date(byAdding: .day, value: -historyDays, to: cal.startOfDay(for: Date()))!
+        let never = Date.distantPast
+        var counts: [Date: Int] = [:]
+        let items = FetchDescriptor<ChecklistItem>(predicate: #Predicate { $0.isDone && ($0.completedAt ?? never) >= since })
+        for item in (try? context.fetch(items)) ?? [] where item.note?.isTrashed == false {
+            if lockOnly && item.note?.showOnLockScreen != true { continue }
+            guard let done = item.completedAt else { continue }
+            counts[cal.startOfDay(for: done), default: 0] += 1
+        }
+        if !lockOnly {
+            let logs = FetchDescriptor<RoutineLog>(predicate: #Predicate { $0.day >= since })
+            for log in (try? context.fetch(logs)) ?? [] {
+                counts[cal.startOfDay(for: log.day), default: 0] += 1
+            }
+        }
+        return counts
     }
 
     /// Events that overlap the given day.
@@ -277,6 +403,38 @@ struct WallpaperContent {
         let start = calendar.startOfDay(for: day)
         let end = calendar.date(byAdding: .day, value: 1, to: start)!
         return rangeEvents.filter { $0.start < end && $0.end > start }
+    }
+
+    /// Identifies what a wallpaper drawn now would show, so the app can tell when the one on the
+    /// Lock Screen is out of date and the refresh notification knows when to fire.
+    func digest(config: WallpaperConfig) -> String {
+        var parts: [String] = [date.formatted(.iso8601.year().month().day())]
+        if let data = try? JSONEncoder().encode(config) { parts.append(data.base64EncodedString()) }
+        parts += rangeEvents.map { "e:\($0.id)|\($0.title)|\($0.start.timeIntervalSince1970)|\($0.end.timeIntervalSince1970)" }
+        parts += events.map { "u:\($0.id)" }
+        parts += (tasks + doneTasks + noteItems).map { "t:\($0.id)|\($0.text)|\($0.isDone)|\($0.due?.timeIntervalSince1970 ?? 0)" }
+        parts += plan.map { "p:\($0.id)|\($0.text)|\($0.isDone)|\($0.carriedDays)" }
+        parts.append("n:\(noteTitle ?? "")|\(noteBody ?? "")")
+        parts.append("h:\(streak)|\(history[Calendar.current.startOfDay(for: date)] ?? 0)")
+        return WallpaperDigest.hash(parts.joined(separator: "\n"))
+    }
+
+    /// One line for the refresh notification, e.g. "Còn 3 việc hôm nay · Tiếp theo 9:00".
+    var summary: String {
+        let open = planOpen.count
+        let next = events.first { $0.start > Date() && !$0.isAllDay }
+        var parts: [String] = []
+        if plan.isEmpty {
+            parts.append(String(localized: "Hôm nay chưa có việc"))
+        } else if open == 0 {
+            parts.append(String(localized: "Đã xong hết việc hôm nay"))
+        } else {
+            parts.append(String(localized: "Còn \(open) việc hôm nay"))
+        }
+        if let next {
+            parts.append(String(localized: "Tiếp theo \(next.start.formatted(date: .omitted, time: .shortened))"))
+        }
+        return parts.joined(separator: " · ")
     }
 
     /// Sample content so templates look right in the gallery before the user has data.
@@ -306,13 +464,45 @@ struct WallpaperContent {
         c.noteTitle = "Việc cần làm"
         c.noteBody = ""
         c.noteItems = c.tasks + c.doneTasks
+        c.plan = samplePlan(at)
+        c.history = sampleHistory(today)
         return c
+    }
+
+    private static func samplePlan(_ at: (Int, Int, Int) -> Date) -> [PlanLine] {
+        [
+            PlanLine(id: UUID(), text: "Uống nước", emoji: "💧", isDone: true, time: at(0, 7, 0), isRoutine: true),
+            PlanLine(id: UUID(), text: "Thiền 10 phút", emoji: "🧘", isDone: false, time: at(0, 21, 30), isRoutine: true),
+            PlanLine(id: UUID(), text: "Gửi hợp đồng cho anh Minh", isDone: false, carriedDays: 2, isOverdue: true),
+            PlanLine(id: UUID(), text: "Gọi cho mẹ", isDone: false, time: at(0, 18, 0)),
+            PlanLine(id: UUID(), text: "Mua đồ ăn cả tuần", isDone: false),
+            PlanLine(id: UUID(), text: "Đọc 10 trang sách", isDone: false),
+            PlanLine(id: UUID(), text: "Trả tiền điện", isDone: true),
+        ]
+    }
+
+    private static func sampleHistory(_ today: Date) -> [Date: Int] {
+        let cal = Calendar.current
+        var h: [Date: Int] = [:]
+        for i in 0..<historyDays {
+            let day = cal.date(byAdding: .day, value: -i, to: today)!
+            // Deterministic pseudo-random pattern, denser in recent weeks.
+            let v = (i * 7 + i / 3) % 6 - (i > 60 ? 2 : 0)
+            if v > 0 { h[day] = v }
+        }
+        return h
     }
 }
 
 extension WallpaperContent.TaskLine {
     init(_ item: ChecklistItem) {
         self.init(id: item.id, text: item.text, isDone: item.isDone, due: item.dueDate)
+    }
+}
+
+enum WallpaperDigest {
+    static func hash(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 }
 
@@ -475,11 +665,17 @@ enum WallpaperRenderer {
         return renderer.cgImage
     }
 
-    static func renderPNG(context: ModelContext) -> Data? {
+    /// The Lock Screen image for the shortcut, with the digest of what it shows.
+    static func renderLockScreen(context: ModelContext) -> (png: Data, digest: String)? {
         let config = WallpaperConfig.load()
-        let content = WallpaperContent.current(context: context)
-        guard let cg = render(config: config, content: content, background: WallpaperConfig.loadBackground()) else { return nil }
-        return ImageEncoding.png(cg)
+        let content = WallpaperContent.current(context: context, config: config)
+        guard let cg = render(config: config, content: content, background: WallpaperConfig.loadBackground()),
+              let png = ImageEncoding.png(cg) else { return nil }
+        return (png, content.digest(config: config))
+    }
+
+    static func renderPNG(context: ModelContext) -> Data? {
+        renderLockScreen(context: context)?.png
     }
 
     /// Home Screen image for the current mode: the clean background, or the Lock Screen image itself.

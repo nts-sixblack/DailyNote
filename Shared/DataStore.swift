@@ -6,7 +6,10 @@ import WidgetKit
 /// App Intents read the same notes. Only the main app syncs it with iCloud (CloudKit
 /// private database); extensions open the same file without CloudKit mirroring.
 enum DataStore {
-    static let schema = Schema([Note.self, Folder.self, ChecklistItem.self, Routine.self, RoutineLog.self])
+    static let schema = Schema([
+        Note.self, Folder.self, ChecklistItem.self, Routine.self, RoutineLog.self,
+        Place.self, PlaceGroup.self, PlaceCategory.self, PlaceTag.self, PlaceArea.self
+    ])
 
     static var storeURL: URL {
         AppConstants.groupContainerURL.appending(path: "DailyNote.store")
@@ -48,10 +51,13 @@ enum DataStore {
         let context = AppConstants.isExtension ? ModelContext(container) : container.mainContext
         let result = try body(context)
         try context.save()
-        if AppConstants.isExtension { markExternalWrite() }
+        if AppConstants.isExtension { markExternalWrite() } else { afterAppWrite?() }
         reloadWidgets()
         return result
     }
+
+    /// Set by the app: runs after a write made in the app process (e.g. a widget toggle intent).
+    @MainActor static var afterAppWrite: (() -> Void)?
 
     // MARK: Changes made by extensions
 

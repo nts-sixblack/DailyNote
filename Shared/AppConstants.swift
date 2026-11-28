@@ -33,6 +33,24 @@ enum AppConstants {
         static let wallpaperPendingTotal = "wallpaperPendingTotal"
         /// Last known screen size (points) and scale, so Shortcuts runs in the background render at the right size.
         static let wallpaperCanvas = "wallpaperCanvas"
+        // Shortcut run bookkeeping (see WallpaperRunState).
+        static let wallpaperGeneratedAt = "wallpaperGeneratedAt"
+        static let wallpaperGeneratedDigest = "wallpaperGeneratedDigest"
+        static let wallpaperAppliedDigest = "wallpaperAppliedDigest"
+        static let wallpaperModeRequestedAt = "wallpaperModeRequestedAt"
+        static let wallpaperModeConsumedAt = "wallpaperModeConsumedAt"
+        static let wallpaperLegacyRunAt = "wallpaperLegacyRunAt"
+        static let wallpaperAppTriggeredAt = "wallpaperAppTriggeredAt"
+        static let wallpaperUnattendedRunAt = "wallpaperUnattendedRunAt"
+        static let wallpaperHomeRequested = "wallpaperHomeRequested"
+        static let wallpaperHomeApplied = "wallpaperHomeApplied"
+        static let wallpaperHomeAppliedAt = "wallpaperHomeAppliedAt"
+        static let wallpaperPhotoMissing = "wallpaperPhotoMissing"
+        static let wallpaperLastMode = "wallpaperLastMode"
+        /// Quiet notifications that a "When I get a notification from DailyNote" automation reacts to.
+        static let refreshNotifications = "refreshNotifications"
+        static let refreshMorningMinute = "refreshMorningMinute"
+        static let refreshNotifiedDigest = "refreshNotifiedDigest"
         static let defaultAlertMinutes = "defaultAlertMinutes"
         static let lastExternalWrite = "lastExternalWrite"
     }

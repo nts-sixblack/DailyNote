@@ -57,10 +57,12 @@ struct DailyNoteApp: App {
                 model.consumePendingAction(context: model.context)
                 RoutineReminders.reschedule(context: model.context)
                 WallpaperRenderer.rememberScreen()
+                WallpaperRefreshNotifier.scheduleMorning()
                 Task { await SyncMonitor.shared.refreshAccount() }
             case .background, .inactive:
                 try? model.context.save()
                 DataStore.reloadWidgets()
+                if phase == .background { WallpaperRefreshNotifier.contentChanged(context: model.context) }
             @unknown default: break
             }
         }
@@ -76,6 +78,7 @@ struct DailyNoteApp: App {
                 Button("Hôm nay") { model.tab = .today }.keyboardShortcut("2")
                 Button("Lịch") { model.tab = .calendar }.keyboardShortcut("3")
                 Button("Lock Screen") { model.tab = .lockScreen }.keyboardShortcut("4")
+                Button("Địa điểm") { model.tab = .places }.keyboardShortcut("5")
                 Button("Tìm kiếm") { model.tab = .search }.keyboardShortcut("f", modifiers: [.command, .shift])
             }
         }

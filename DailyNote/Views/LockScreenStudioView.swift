@@ -21,6 +21,7 @@ struct LockScreenStudioView: View {
     @State private var calendarModel = CalendarModel.shared
     @State private var category: WallpaperConfig.Category = .all
     @State private var lastApplied = WallpaperAutomation.lastApplied
+    @State private var health = WallpaperHealth.current(contentDigest: nil)
     @State private var previewHome = false
     @AppStorage(AppConstants.Key.weekStartsMonday, store: .shared) private var weekStartsMonday = true
     @AppStorage(AppConstants.Key.todayMarker, store: .shared) private var marker: TodayMarker = .ring
@@ -50,6 +51,8 @@ struct LockScreenStudioView: View {
             c.noteTitle = sample.noteTitle
             c.noteItems = sample.noteItems
         }
+        if c.plan.isEmpty { c.plan = sample.plan }
+        if c.history.isEmpty { c.history = sample.history }
         return c
     }
 
@@ -91,9 +94,14 @@ struct LockScreenStudioView: View {
             WallpaperRenderer.rememberScreen()
             refreshContent()
         }
-        .onChange(of: config) {
+        .onChange(of: config) { old, new in
             config.save()
             exported = nil
+            if old.taskSource != new.taskSource || old.showRoutines != new.showRoutines {
+                refreshContent()
+            } else {
+                refreshHealth()
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -256,32 +264,78 @@ struct LockScreenStudioView: View {
                 .padding(.vertical, 4)
             }
             .buttonStyle(.plain)
+            if case .outdated = health {
+                Button {
+                    applyNow()
+                } label: {
+                    Label("Cập nhật hình nền ngay", systemImage: "arrow.triangle.2.circlepath")
+                }
+            }
+            if case .legacyShortcut = health {
+                Button {
+                    model.showLockScreenSetup = true
+                } label: {
+                    Label("Thêm lại phím tắt mới", systemImage: "plus.square.on.square")
+                }
+            }
+            if config.isPhotoMissing {
+                PhotosPicker(selection: $photoItem, matching: .images) {
+                    Label("Ảnh nền đã bị xoá — chọn lại ảnh", systemImage: "photo.badge.exclamationmark")
+                        .foregroundStyle(.orange)
+                }
+            }
         } header: {
             Text("Tự động cập nhật")
         }
     }
 
     private var automationTitle: LocalizedStringKey {
-        if lastApplied == nil { return "Thiết lập tự động cập nhật" }
-        return WallpaperAutomation.isStale ? "Tự động hoá có thể đã dừng" : "Đang tự động cập nhật"
+        switch health {
+        case .notSetUp: "Thiết lập tự động cập nhật"
+        case .notApplied: "Hình nền đã tạo nhưng chưa được đặt"
+        case .legacyShortcut: "Phím tắt cũ — cần cập nhật"
+        case .stale: "Tự động hoá có thể đã dừng"
+        case .outdated: "Hình nền đang cũ"
+        case .ok(_, let automated): automated ? "Đang tự động cập nhật" : "Đã cập nhật hình nền"
+        }
     }
 
     private var automationSubtitle: LocalizedStringKey {
-        guard let lastApplied else {
-            return "Dùng Phím tắt để vẽ lại lịch và việc cần làm lên hình nền mỗi ngày, lúc hoàng hôn và khi bạn đóng app."
+        switch health {
+        case .notSetUp:
+            return "Dùng Phím tắt để vẽ lại việc cần làm, lịch và ghi chú lên hình nền mỗi ngày và mỗi khi bạn thay đổi."
+        case .notApplied:
+            return "iOS đã tạo hình nền nhưng không áp dụng. Vào Cài đặt › Hình nền và chọn hình nền DailyNote, hoặc chạy lại phím tắt và chọn “Luôn cho phép”."
+        case .legacyShortcut:
+            return "Phím tắt trên máy là bản cũ, không biết cách bỏ qua Màn hình chính khi không đổi. Thêm bản mới rồi xoá bản cũ."
+        case .stale(let date):
+            return "Lần cuối: \(date.formatted(.relative(presentation: .named))). Kiểm tra tự động hoá trong Phím tắt."
+        case .outdated(let date):
+            return "Việc cần làm hoặc lịch đã thay đổi sau lần cập nhật \(date.formatted(.relative(presentation: .named)))."
+        case .ok(let date, let automated):
+            let when = date.formatted(.relative(presentation: .named))
+            return automated
+                ? "Lần cuối: \(when). Tự động hoá đang chạy."
+                : "Lần cuối: \(when). Chưa thấy tự động hoá chạy — chạm để thiết lập."
         }
-        let when = lastApplied.formatted(.relative(presentation: .named))
-        return "Lần cuối: \(when). Chạm để xem hướng dẫn tự động hoá."
     }
 
     private var automationSymbol: String {
-        if lastApplied == nil { return "sparkles" }
-        return WallpaperAutomation.isStale ? "exclamationmark.triangle.fill" : "checkmark.seal.fill"
+        switch health {
+        case .notSetUp: "sparkles"
+        case .notApplied, .legacyShortcut, .stale: "exclamationmark.triangle.fill"
+        case .outdated: "arrow.triangle.2.circlepath.circle.fill"
+        case .ok(_, let automated): automated ? "checkmark.seal.fill" : "checkmark.circle"
+        }
     }
 
     private var automationTint: Color {
-        if lastApplied == nil { return .accentColor }
-        return WallpaperAutomation.isStale ? .orange : .green
+        switch health {
+        case .notSetUp: .accentColor
+        case .notApplied, .legacyShortcut, .stale: .orange
+        case .outdated: .blue
+        case .ok: .green
+        }
     }
 
     private var templateSection: some View {
@@ -351,8 +405,29 @@ struct LockScreenStudioView: View {
                     Text("Mẫu này hiển thị sự kiện từ Lịch của bạn (Apple, Google, Outlook…).")
                 }
             }
-        case .matrix, .sticky:
+        case .tasks, .habits, .matrix:
+            taskOptionsSection
+        case .sticky:
             EmptyView()
+        }
+    }
+
+    private var taskOptionsSection: some View {
+        Section {
+            Picker("Lấy việc từ", selection: $config.taskSource) {
+                ForEach(WallpaperConfig.TaskSource.allCases) { Text($0.label).tag($0) }
+            }
+            if config.layout != .matrix {
+                Toggle("Việc hằng ngày (thói quen)", systemImage: "repeat", isOn: $config.showRoutines)
+            }
+            if config.layout == .tasks {
+                Toggle("Hiện việc đã xong", systemImage: "checkmark.circle", isOn: $config.showCompletedTasks)
+                Stepper("Tối đa \(config.taskLimit) dòng", value: $config.taskLimit, in: 3...10)
+            }
+        } header: {
+            Text("Việc cần làm trên hình nền")
+        } footer: {
+            Text("Giống tab Hôm nay: việc chưa xong (việc dời từ hôm trước lên đầu), rồi việc đã xong hôm nay. Đánh dấu xong trong app hoặc widget, hình nền sẽ được vẽ lại ở lần tự động hoá kế tiếp.")
         }
     }
 
@@ -497,14 +572,20 @@ struct LockScreenStudioView: View {
     // MARK: Actions
 
     private func refreshContent() {
-        content = WallpaperContent.current(context: context)
+        content = WallpaperContent.current(context: context, config: config)
+        refreshHealth()
+    }
+
+    private func refreshHealth() {
+        lastApplied = WallpaperAutomation.lastApplied
+        health = WallpaperHealth.current(contentDigest: content.digest(config: config))
     }
 
     /// Runs the refresh shortcut when it is installed; otherwise walks the user through setting it up.
     private func applyNow() {
         config.save()
         if WallpaperAutomation.isInstalled {
-            openURL(WallpaperAutomation.runURL)
+            WallpaperAutomation.run { openURL($0) }
         } else {
             model.showLockScreenSetup = true
         }

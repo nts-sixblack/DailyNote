@@ -8,7 +8,7 @@ Flow (mode string comes from GetWallpaperModeIntent, see WallpaperConfig.shortcu
     mode   = Get Wallpaper Mode                    # "same" | "pair" | "lock", plus "blur", "redraw"
     image  = Generate Latest Wallpaper
     all    = Get All Wallpapers
-    slot   = Get DailyNote Wallpaper Slot(all)     # position of DailyNote's wallpaper, 0 = make a new one
+    slot   = Get DailyNote Wallpaper Slot(Count all)  # position of DailyNote's wallpaper, 0 = make a new one
     places = Lock + Home if mode contains "same", else Lock Screen
     if slot > 0:  Poster = item `slot` of all; set Poster to image for places
     otherwise:    Poster = set wallpaper to image for places (creates a wallpaper)
@@ -18,6 +18,8 @@ Flow (mode string comes from GetWallpaperModeIntent, see WallpaperConfig.shortcu
     Confirm Wallpaper Applied                      # commits the slot for the next run
 
 Reusing the slot keeps the Lock Screen gallery from growing by one wallpaper per run.
+The app picks the mode per run (WallpaperAutomation.resolveMode): "pair" falls back to "lock" while the clean
+Home Screen image is unchanged and less than a day old, so most runs only set the Lock Screen.
 "blur" turns on the Set Wallpaper action's Legibility Blur (Home Screen only unless mode is "same").
 """
 import os
@@ -138,7 +140,7 @@ def apply_lock(mode, image, all_ref, slot, places, blur_applies):
 
 
 def build():
-    mode, lock_img, home_img, all_posters, slot = uid(), uid(), uid(), uid(), uid()
+    mode, lock_img, home_img, all_posters, count, slot = uid(), uid(), uid(), uid(), uid(), uid()
     lock_image = output_ref("Lock Screen Wallpaper", lock_img)
     home_image = output_ref("Home Screen Wallpaper", home_img)
     all_ref = output_ref("Wallpapers", all_posters)
@@ -147,7 +149,8 @@ def build():
         app_intent("GetWallpaperModeIntent", mode),
         app_intent("GenerateLatestWallpaperIntent", lock_img),
         action("posters.get", UUID=all_posters, WFPosterType="All"),
-        app_intent("GetWallpaperSlotIntent", slot, wallpapers=all_ref),
+        action("count", UUID=count, WFCountType="Items", Input=all_ref),
+        app_intent("GetWallpaperSlotIntent", slot, wallpaperCount=output_ref("Count", count)),
     ]
 
     g_same = uid()

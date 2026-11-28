@@ -8,6 +8,9 @@ struct LockScreenSetupView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var lastApplied = WallpaperAutomation.lastApplied
     @State private var recipe: AutomationRecipe = .daily
+    @State private var notifyEnabled = WallpaperRefreshNotifier.isEnabled
+    @State private var notifyDenied = false
+    @State private var morning = WallpaperSetupTime.date(fromMinute: WallpaperRefreshNotifier.morningMinute)
 
     var body: some View {
         NavigationStack {
@@ -16,7 +19,7 @@ struct LockScreenSetupView: View {
                     header
                     step(1, "Thêm phím tắt", done: lastApplied != nil) { addShortcutStep }
                     step(2, "Chạy thử một lần", done: lastApplied != nil) { runOnceStep }
-                    step(3, "Tạo tự động hoá", done: false) { automationStep }
+                    step(3, "Tạo tự động hoá", done: WallpaperRunState.isAutomationDetected) { automationStep }
                     tips
                 }
                 .padding(20)
@@ -76,7 +79,7 @@ struct LockScreenSetupView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
-            Hint("Trong bảng chia sẻ, chọn **Phím tắt** (Shortcuts) rồi chạm **Thêm phím tắt**. Không thấy Phím tắt? Kéo hàng ứng dụng sang phải và chạm **Thêm**.")
+            Hint("Trong bảng chia sẻ, chọn **Phím tắt** (Shortcuts) rồi chạm **Thêm phím tắt**. Không thấy Phím tắt? Kéo hàng ứng dụng sang phải và chạm **Thêm**. Nếu đã có phím tắt cùng tên, chọn **Thay thế** (Replace), đừng chọn “Giữ cả hai”.")
         }
     }
 
@@ -87,7 +90,7 @@ struct LockScreenSetupView: View {
         Text("Chạy thử để cấp quyền. Lần đầu iOS hỏi hai lần: cho phép phím tắt **chạy tác vụ từ DailyNote** và **đặt hình nền** — chọn **Cho phép** cả hai. Từ lần sau phím tắt chạy không cần hỏi.")
             .font(.subheadline)
         Button {
-            openURL(WallpaperAutomation.runURL)
+            WallpaperAutomation.run { openURL($0) }
         } label: {
             Label("Chạy phím tắt ngay", systemImage: "play.fill").frame(maxWidth: .infinity)
         }
@@ -106,7 +109,7 @@ struct LockScreenSetupView: View {
 
     @ViewBuilder
     private var automationStep: some View {
-        Text("Tự động hoá chạy phím tắt theo lịch, để hình nền luôn khớp với ngày hôm nay. Nên tạo cả ba:")
+        Text("Tự động hoá chạy phím tắt theo lịch hoặc khi có thay đổi, để việc cần làm trên hình nền luôn khớp. Nên tạo “Hằng ngày” và “Thông báo”:")
             .font(.subheadline)
         Picker("Kiểu tự động hoá", selection: $recipe) {
             ForEach(AutomationRecipe.allCases) { Text($0.label).tag($0) }
@@ -121,6 +124,8 @@ struct LockScreenSetupView: View {
             }
         }
 
+        if recipe == .notification { notificationOptions }
+
         AutomationMock(recipe: recipe)
 
         Button {
@@ -132,6 +137,28 @@ struct LockScreenSetupView: View {
         .controlSize(.large)
     }
 
+    @ViewBuilder
+    private var notificationOptions: some View {
+        Toggle(isOn: Binding(get: { notifyEnabled }, set: { on in
+            Task {
+                notifyEnabled = await WallpaperRefreshNotifier.setEnabled(on)
+                notifyDenied = on && !notifyEnabled
+            }
+        })) {
+            Label("Gửi thông báo làm mới", systemImage: "bell.badge")
+        }
+        if notifyEnabled {
+            DatePicker("Làm mới buổi sáng", selection: $morning, displayedComponents: .hourAndMinute)
+                .onChange(of: morning) { _, value in
+                    WallpaperRefreshNotifier.morningMinute = WallpaperSetupTime.minute(of: value)
+                }
+        }
+        if notifyDenied {
+            Hint("Thông báo của DailyNote đang tắt. Bật lại trong Cài đặt › Thông báo › DailyNote.")
+        }
+        Hint("Thông báo đến im lặng (không âm thanh, không banner) và tự xoá khi phím tắt đặt xong hình nền. Nội dung luôn kết thúc bằng “\(WallpaperRefreshNotifier.marker)”.")
+    }
+
     // MARK: Tips
 
     private var tips: some View {
@@ -139,6 +166,10 @@ struct LockScreenSetupView: View {
             Text("Mẹo & khắc phục sự cố").font(.headline)
             Tip(symbol: "arrow.triangle.2.circlepath", title: "Hình nền không đổi?",
                 text: "Bật “Vẽ lại hai lần” trong mục Màn hình chính của Lock Screen Studio. iOS đôi khi giữ ảnh cũ cho đến khi hình nền được đặt lại.")
+            Tip(symbol: "photo.badge.exclamationmark", title: "Phím tắt chạy xong mà hình nền không đổi?",
+                text: "iOS đôi khi tạo hình nền mà không áp dụng. Vào Cài đặt › Hình nền và chọn hình nền DailyNote. Nếu lần đầu chạy bạn không chọn “Cho phép” khi iOS hỏi quyền đặt hình nền, hãy chạy lại phím tắt và chọn “Luôn cho phép”. Phím tắt phải kết thúc bằng hành động “Xác nhận đã đặt hình nền”.")
+            Tip(symbol: "checklist", title: "Vừa đánh dấu xong mà hình nền chưa đổi?",
+                text: "Hình nền là một bức ảnh nên chỉ đổi khi phím tắt chạy lại. Bật tự động hoá “Khi có thông báo”, hoặc dùng nút “Cập nhật Lock Screen” trong Trung tâm điều khiển. Muốn thấy việc cần làm cập nhật tức thì, thêm widget Việc cần làm lên Lock Screen.")
             Tip(symbol: "bell.slash", title: "Bị hỏi xác nhận mỗi lần?",
                 text: "Mở lại tự động hoá, chọn “Chạy ngay lập tức” và tắt “Thông báo khi chạy”. Chạy phím tắt thủ công một lần và chọn “Cho phép” ở cả hai hộp thoại.")
             Tip(symbol: "square.stack.3d.up", title: "Có quá nhiều hình nền?",
@@ -177,21 +208,34 @@ struct LockScreenSetupView: View {
     }
 }
 
+enum WallpaperSetupTime {
+    static func date(fromMinute minute: Int) -> Date {
+        Calendar.current.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: Date()) ?? Date()
+    }
+
+    static func minute(of date: Date) -> Int {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return (c.hour ?? 6) * 60 + (c.minute ?? 0)
+    }
+}
+
 enum AutomationRecipe: String, CaseIterable, Identifiable {
-    case daily, sunset, appClosed
+    case daily, notification, sunset, appClosed
     var id: String { rawValue }
 
     var label: LocalizedStringKey {
         switch self {
         case .daily: "Hằng ngày"
+        case .notification: "Thông báo"
         case .sunset: "Hoàng hôn"
-        case .appClosed: "Khi đóng app"
+        case .appClosed: "Đóng app"
         }
     }
 
     var purpose: LocalizedStringKey {
         switch self {
         case .daily: "Cập nhật lúc nửa đêm để Lock Screen chuyển sang ngày mới, và thêm một lần buổi sáng."
+        case .notification: "DailyNote gửi một thông báo im lặng mỗi khi việc cần làm, lịch hay ghi chú trên hình nền thay đổi (kể cả khi bạn đánh dấu xong từ widget) và mỗi sáng. Tự động hoá này chạy phím tắt ngay khi thông báo đến."
         case .sunset: "Cập nhật lúc hoàng hôn để thấy lịch tối nay và ngày mai — giờ tự đổi theo mùa và vị trí của bạn."
         case .appClosed: "Cập nhật ngay sau khi bạn thêm việc, sửa ghi chú hay sự kiện trong DailyNote."
         }
@@ -200,6 +244,7 @@ enum AutomationRecipe: String, CaseIterable, Identifiable {
     var trigger: LocalizedStringKey {
         switch self {
         case .daily, .sunset: "Thời gian trong ngày (Time of Day)"
+        case .notification: "Thông báo (Notification)"
         case .appClosed: "Ứng dụng (App)"
         }
     }
@@ -228,6 +273,11 @@ enum AutomationRecipe: String, CaseIterable, Identifiable {
             "Chọn **Ứng dụng** (App).",
             "Chạm **Chọn** › **DailyNote**, chọn **Đã đóng** (Is Closed) và bỏ chọn **Đã mở** (Is Opened).",
         ]
+        case .notification: [
+            "Bật **Gửi thông báo làm mới** bên dưới và cho phép thông báo.",
+            "Chọn **Thông báo** (Notification) › **Ứng dụng**: **DailyNote** (cần iOS 27 trở lên).",
+            "Nếu có ô lọc nội dung, chọn **Nội dung chứa** “đã làm mới Lock Screen”.",
+        ]
         }
         return start + middle + finish
     }
@@ -237,6 +287,7 @@ enum AutomationRecipe: String, CaseIterable, Identifiable {
         case .daily: [("Thời gian trong ngày", "0:01"), ("Lặp lại", "Hằng ngày")]
         case .sunset: [("Thời gian trong ngày", "Lúc hoàng hôn"), ("Lặp lại", "Hằng ngày")]
         case .appClosed: [("Ứng dụng", "DailyNote"), ("Khi", "Đã đóng")]
+        case .notification: [("Ứng dụng", "DailyNote"), ("Nội dung chứa", "đã làm mới Lock Screen")]
         }
     }
 }

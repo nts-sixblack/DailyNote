@@ -51,7 +51,9 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        // Wallpaper refresh notifications only exist to trigger the Shortcuts automation.
+        if notification.request.content.threadIdentifier == WallpaperRefreshNotifier.thread { return [.list] }
+        return [.banner, .list, .sound]
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {

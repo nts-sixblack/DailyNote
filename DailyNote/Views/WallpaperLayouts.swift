@@ -14,7 +14,9 @@ struct WallpaperLayoutView: View {
             case .week: WeekLayout(config: config, content: content)
             case .timeline: panel { TimelineLayout(config: config, content: content) }
             case .today: TodayLayout(config: config, content: content)
+            case .tasks: panel { TasksLayout(config: config, content: content) }
             case .matrix: MatrixLayout(config: config, content: content)
+            case .habits: panel { HabitsLayout(config: config, content: content) }
             case .yearProgress: YearProgressLayout(config: config)
             case .sticky: StickyNoteLayout(config: config, content: content)
             }
@@ -348,6 +350,182 @@ private struct MatrixLayout: View {
         .padding(10)
         .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
         .wallpaperCard(config, radius: 14)
+    }
+}
+
+// MARK: - Today's tasks (routines + tasks with progress, like the Today tab)
+
+private struct TasksLayout: View {
+    let config: WallpaperConfig
+    let content: WallpaperContent
+
+    var body: some View {
+        let open = content.planOpen
+        let done = content.plan.filter(\.isDone)
+        let rows = Array((open + (config.showCompletedTasks ? done : [])).prefix(max(config.taskLimit, 1)))
+        let hidden = open.count - rows.filter { !$0.isDone }.count
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(content.date.formatted(.dateTime.weekday(.wide).day().month()))
+                        .font(rounded(12, .bold))
+                        .textCase(.uppercase)
+                        .foregroundStyle(config.accent)
+                    Text(open.isEmpty && !content.plan.isEmpty ? "Xong hết rồi 🎉" : "Việc hôm nay")
+                        .font(rounded(22, .bold))
+                }
+                Spacer(minLength: 0)
+                ProgressRing(done: content.planDone, total: content.plan.count, config: config)
+            }
+            if content.plan.isEmpty {
+                Text("Hôm nay chưa có việc nào ✨").font(rounded(15, .medium)).opacity(0.85)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(rows) { line in
+                    PlanRow(line: line, config: config)
+                }
+            }
+            if hidden > 0 {
+                Text("+\(hidden) việc khác").font(rounded(12, .semibold)).opacity(0.7)
+            }
+        }
+    }
+}
+
+private struct PlanRow: View {
+    let line: WallpaperContent.PlanLine
+    let config: WallpaperConfig
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 9) {
+            Image(systemName: line.isDone ? "checkmark.circle.fill" : line.isRoutine ? "circle.dashed" : "circle")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(line.isDone ? config.accent : config.foreground.opacity(0.85))
+            if !line.emoji.isEmpty && line.isRoutine {
+                Text(line.emoji).font(.system(size: 14))
+            }
+            Text(line.text)
+                .font(rounded(15, line.isDone ? .regular : .medium))
+                .lineLimit(1)
+                .strikethrough(line.isDone)
+                .opacity(line.isDone ? 0.55 : 1)
+            Spacer(minLength: 4)
+            if !line.isDone {
+                if line.carriedDays > 0 {
+                    Text("+\(line.carriedDays) ngày")
+                        .font(rounded(11, .bold))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.orange.opacity(0.85), in: Capsule())
+                        .foregroundStyle(.white)
+                } else if let time = line.time {
+                    Text(time.formatted(date: .omitted, time: .shortened))
+                        .font(rounded(12, .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(line.isOverdue ? Color.orange : config.foreground.opacity(0.75))
+                }
+            }
+        }
+    }
+}
+
+private struct ProgressRing: View {
+    let done: Int
+    let total: Int
+    let config: WallpaperConfig
+
+    var body: some View {
+        let progress = total == 0 ? 0 : Double(done) / Double(total)
+        ZStack {
+            Circle().stroke(config.foreground.opacity(0.2), lineWidth: 5)
+            Circle().trim(from: 0, to: progress)
+                .stroke(config.accent, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Text("\(done)/\(total)").font(rounded(13, .bold)).monospacedDigit()
+        }
+        .frame(width: 52, height: 52)
+    }
+}
+
+// MARK: - Habits (completion grid + streak)
+
+private struct HabitsLayout: View {
+    let config: WallpaperConfig
+    let content: WallpaperContent
+
+    private static let weeks = 16
+
+    var body: some View {
+        let cal = CalendarPrefs.calendar
+        let today = cal.startOfDay(for: content.date)
+        let thisWeek = cal.dateInterval(of: .weekOfYear, for: today)?.start ?? today
+        let first = cal.date(byAdding: .weekOfYear, value: -(Self.weeks - 1), to: thisWeek)!
+        let routines = content.plan.filter(\.isRoutine)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Thói quen").font(rounded(20, .bold))
+                Spacer()
+                Label("\(content.streak) ngày liên tiếp", systemImage: "flame.fill")
+                    .font(rounded(13, .bold))
+                    .foregroundStyle(config.accent)
+            }
+            HStack(alignment: .top, spacing: 4) {
+                ForEach(0..<Self.weeks, id: \.self) { w in
+                    VStack(spacing: 4) {
+                        ForEach(0..<7, id: \.self) { d in
+                            let day = cal.date(byAdding: .day, value: w * 7 + d, to: first)!
+                            cell(day: day, today: today)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Hôm nay").font(rounded(13, .semibold))
+                    Spacer()
+                    Text("\(content.planDone)/\(content.plan.count)").font(rounded(13, .bold)).monospacedDigit()
+                }
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(config.foreground.opacity(0.2))
+                        Capsule().fill(config.accent).frame(width: geo.size.width * content.planProgress)
+                    }
+                }
+                .frame(height: 6)
+            }
+            if !routines.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(routines.prefix(4)) { r in
+                        HStack(spacing: 4) {
+                            Image(systemName: r.isDone ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 11, weight: .bold))
+                            Text(r.emoji.isEmpty ? r.text : r.emoji + " " + r.text).font(rounded(11, .medium)).lineLimit(1)
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 5)
+                        .background(config.foreground.opacity(r.isDone ? 0.22 : 0.1), in: Capsule())
+                    }
+                }
+            }
+        }
+    }
+
+    private func cell(day: Date, today: Date) -> some View {
+        let count = day > today ? 0 : content.history[day] ?? 0
+        let level: Double = switch count {
+        case 0: 0
+        case 1: 0.4
+        case 2: 0.6
+        case 3: 0.8
+        default: 1
+        }
+        return RoundedRectangle(cornerRadius: 3, style: .continuous)
+            .fill(level == 0 ? config.foreground.opacity(day > today ? 0.05 : 0.15) : config.accent.opacity(level))
+            .overlay {
+                if day == today {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous).stroke(config.foreground, lineWidth: 1.2)
+                }
+            }
+            .frame(width: 15, height: 15)
     }
 }
 

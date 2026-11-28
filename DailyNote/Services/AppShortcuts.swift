@@ -31,6 +31,16 @@ struct DailyNoteShortcuts: AppShortcutsProvider {
             systemImageName: "note.text.badge.plus"
         )
         AppShortcut(
+            intent: RefreshLockScreenIntent(),
+            phrases: [
+                "Cập nhật Lock Screen bằng \(.applicationName)",
+                "Refresh my lock screen with \(.applicationName)",
+                "Update my \(.applicationName) wallpaper",
+            ],
+            shortTitle: "Cập nhật Lock Screen",
+            systemImageName: "arrow.triangle.2.circlepath"
+        )
+        AppShortcut(
             intent: GenerateLatestWallpaperIntent(),
             phrases: [
                 "Tạo hình nền \(.applicationName)",

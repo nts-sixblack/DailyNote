@@ -5,7 +5,7 @@ import SwiftUI
 import WidgetKit
 
 enum AppTab: Hashable {
-    case notes, today, calendar, lockScreen, search
+    case notes, today, calendar, places, lockScreen, search
 }
 
 enum SidebarItem: Hashable {
@@ -88,6 +88,10 @@ final class AppModel {
     init() {
         context.moveJournalTasksToInbox()
         ExternalWriteObserver.start { [weak self] in self?.reloadIfStoreChangedExternally() }
+        DataStore.afterAppWrite = { [weak self] in
+            guard let self else { return }
+            WallpaperRefreshNotifier.contentChanged(context: self.context)
+        }
     }
 
     /// Widgets and Siri extensions write to the store from another process. The main context never
@@ -106,6 +110,7 @@ final class AppModel {
         if let note = selectedNote, note.isDeleted || context.note(id: note.id) == nil { selectedNote = nil }
         storeGeneration += 1
         RoutineReminders.reschedule(context: context)
+        WallpaperRefreshNotifier.contentChanged(context: context)
     }
 
     func createNote(in context: ModelContext, checklist: Bool = false) {
@@ -168,6 +173,7 @@ final class AppModel {
             guard !Task.isCancelled else { return }
             try? context?.save()
             WidgetCenter.shared.reloadAllTimelines()
+            if let context { WallpaperRefreshNotifier.contentChanged(context: context) }
         }
     }
 }

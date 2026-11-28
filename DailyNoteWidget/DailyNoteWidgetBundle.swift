@@ -13,6 +13,7 @@ struct DailyNoteWidgetBundle: WidgetBundle {
         #if os(iOS)
         QuickNoteControl()
         QuickChecklistControl()
+        RefreshLockScreenControl()
         #endif
     }
 }
@@ -40,6 +41,19 @@ struct QuickChecklistControl: ControlWidget {
         }
         .displayName("Việc cần làm mới")
         .description("Tạo danh sách việc cần làm mới.")
+    }
+}
+
+/// Runs the wallpaper shortcut so the Lock Screen picks up tasks just ticked off or added.
+struct RefreshLockScreenControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: "DailyNote.RefreshLockScreenControl") {
+            ControlWidgetButton(action: RefreshLockScreenIntent()) {
+                Label("Cập nhật Lock Screen", systemImage: "arrow.triangle.2.circlepath")
+            }
+        }
+        .displayName("Cập nhật Lock Screen")
+        .description("Vẽ lại việc cần làm và lịch lên hình nền ngay.")
     }
 }
 #endif

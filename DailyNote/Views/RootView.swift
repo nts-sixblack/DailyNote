@@ -16,6 +16,9 @@ struct RootView: View {
             Tab("Lịch", systemImage: "calendar", value: AppTab.calendar) {
                 NavigationStack { CalendarScreen() }
             }
+            Tab("Địa điểm", systemImage: "map", value: AppTab.places) {
+                NavigationStack { PlacesView() }
+            }
             Tab("Lock Screen", systemImage: "lock.iphone", value: AppTab.lockScreen) {
                 NavigationStack { LockScreenStudioView() }
             }

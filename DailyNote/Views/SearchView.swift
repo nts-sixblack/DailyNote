@@ -4,6 +4,7 @@ import SwiftUI
 struct SearchView: View {
     @Environment(AppModel.self) private var model
     @Query(filter: #Predicate<Note> { !$0.isTrashed }, sort: \Note.updatedAt, order: .reverse) private var notes: [Note]
+    @Query(sort: \Place.updatedAt, order: .reverse) private var places: [Place]
     @State private var query = ""
 
     private var results: [Note] {
@@ -20,20 +21,42 @@ struct SearchView: View {
     }
 
     var body: some View {
-        List(results) { note in
-            Button {
-                model.open(note)
-            } label: {
-                NoteRow(note: note)
+        let noteResults = results
+        let placeResults = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? [] : places.filter { $0.matches(query) }
+        List {
+            if !noteResults.isEmpty {
+                Section {
+                    ForEach(noteResults) { note in
+                        Button {
+                            model.open(note)
+                        } label: {
+                            NoteRow(note: note)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } header: {
+                    if !placeResults.isEmpty { Text("Ghi chú") }
+                }
             }
-            .buttonStyle(.plain)
+            if !placeResults.isEmpty {
+                Section("Địa điểm") {
+                    ForEach(placeResults) { place in
+                        NavigationLink {
+                            PlaceDetailView(place: place)
+                        } label: {
+                            PlaceRow(place: place)
+                        }
+                    }
+                }
+            }
         }
         .overlay {
-            if results.isEmpty {
+            if noteResults.isEmpty && placeResults.isEmpty {
                 ContentUnavailableView.search(text: query)
             }
         }
         .navigationTitle(query.isEmpty ? "Gần đây" : "Kết quả")
-        .searchable(text: $query, prompt: "Tìm ghi chú, việc cần làm, #thẻ")
+        .searchable(text: $query, prompt: "Tìm ghi chú, việc cần làm, địa điểm, #thẻ")
     }
 }
